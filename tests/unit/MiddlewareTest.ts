@@ -1,5 +1,4 @@
 import Onyx from 'react-native-onyx';
-import type {OnyxEntry} from 'react-native-onyx';
 import SaveResponseInOnyx from '@libs/Middleware/SaveResponseInOnyx';
 import * as PersistedRequests from '@src/libs/actions/PersistedRequests';
 // This import is needed to initialize the Onyx connections that call replaceOptimisticReportWithActualReport
@@ -11,7 +10,8 @@ import * as NetworkStore from '@src/libs/Network/NetworkStore';
 import * as SequentialQueue from '@src/libs/Network/SequentialQueue';
 import * as Request from '@src/libs/Request';
 import ONYXKEYS from '@src/ONYXKEYS';
-import type {Report as OnyxReport, PersonalDetailsList} from '@src/types/onyx';
+import type {Report as OnyxReport} from '@src/types/onyx';
+import getOnyxValue from '../utils/getOnyxValue';
 import * as TestHelper from '../utils/TestHelper';
 import waitForBatchedUpdates from '../utils/waitForBatchedUpdates';
 import waitForNetworkPromises from '../utils/waitForNetworkPromises';
@@ -45,7 +45,7 @@ describe('Middleware', () => {
     describe('SaveResponseInOnyx', () => {
         test('preserves the response for side-effect requests when the update is already applied', async () => {
             // Given the client already has a lastUpdateID applied
-            await Onyx.merge(ONYXKEYS.ONYX_UPDATES_LAST_UPDATE_ID_APPLIED_TO_CLIENT, 100);
+            await Onyx.multiSet({[ONYXKEYS.ONYX_UPDATES_LAST_UPDATE_ID_APPLIED_TO_CLIENT]: 100});
             await waitForBatchedUpdates();
 
             Request.addMiddleware(SaveResponseInOnyx);
@@ -144,7 +144,7 @@ describe('Middleware', () => {
             }));
 
             SequentialQueue.unpause();
-            await waitForNetworkPromises();
+            await SequentialQueue.waitForIdle();
 
             expect(global.fetch).toHaveBeenCalledTimes(2);
             expect(global.fetch).toHaveBeenLastCalledWith('https://www.expensify.com.dev/api/AddComment?', expect.anything());
@@ -338,42 +338,19 @@ describe('Middleware', () => {
                 }));
 
             SequentialQueue.unpause();
+            await SequentialQueue.waitForIdle();
             await waitForBatchedUpdates();
 
             expect(global.fetch).toHaveBeenCalledTimes(2);
 
-            const optimisticReportUpdated = await new Promise<OnyxEntry<OnyxReport>>((resolve) => {
-                const connection = Onyx.connect({
-                    key: `${ONYXKEYS.COLLECTION.REPORT}${optimisticReportID}`,
-                    callback: (report) => {
-                        Onyx.disconnect(connection);
-                        resolve(report);
-                    },
-                });
-            });
+            const optimisticReportUpdated = await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${optimisticReportID}`);
             expect(optimisticReportUpdated?.participants?.[optimisticAccountID]).toBeUndefined();
 
-            const preexistingReportUpdated = await new Promise<OnyxEntry<OnyxReport>>((resolve) => {
-                const connection = Onyx.connect({
-                    key: `${ONYXKEYS.COLLECTION.REPORT}${preexistingReportID}`,
-                    callback: (report) => {
-                        Onyx.disconnect(connection);
-                        resolve(report);
-                    },
-                });
-            });
+            const preexistingReportUpdated = await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${preexistingReportID}`);
             expect(preexistingReportUpdated?.participants?.[optimisticAccountID]).toBeUndefined();
             expect(preexistingReportUpdated?.participants?.[preexistingAccountID]).not.toBeUndefined();
 
-            const personalDetails = await new Promise<OnyxEntry<PersonalDetailsList>>((resolve) => {
-                const connection = Onyx.connect({
-                    key: ONYXKEYS.PERSONAL_DETAILS_LIST,
-                    callback: (data) => {
-                        Onyx.disconnect(connection);
-                        resolve(data);
-                    },
-                });
-            });
+            const personalDetails = await getOnyxValue(ONYXKEYS.PERSONAL_DETAILS_LIST);
             expect(personalDetails?.[optimisticAccountID]).toBeUndefined();
             expect(personalDetails?.[preexistingAccountID]).not.toBeUndefined();
         });
@@ -440,27 +417,11 @@ describe('Middleware', () => {
 
             expect(global.fetch).toHaveBeenCalledTimes(1);
 
-            const optimisticReportUpdated = await new Promise<OnyxEntry<OnyxReport>>((resolve) => {
-                const connection = Onyx.connect({
-                    key: `${ONYXKEYS.COLLECTION.REPORT}${optimisticReportID}`,
-                    callback: (report) => {
-                        Onyx.disconnect(connection);
-                        resolve(report);
-                    },
-                });
-            });
+            const optimisticReportUpdated = await getOnyxValue(`${ONYXKEYS.COLLECTION.REPORT}${optimisticReportID}`);
             expect(optimisticReportUpdated?.participants?.[optimisticAccountID]).toBeUndefined();
             expect(optimisticReportUpdated?.participants?.[preexistingAccountID]).not.toBeUndefined();
 
-            const personalDetails = await new Promise<OnyxEntry<PersonalDetailsList>>((resolve) => {
-                const connection = Onyx.connect({
-                    key: ONYXKEYS.PERSONAL_DETAILS_LIST,
-                    callback: (data) => {
-                        Onyx.disconnect(connection);
-                        resolve(data);
-                    },
-                });
-            });
+            const personalDetails = await getOnyxValue(ONYXKEYS.PERSONAL_DETAILS_LIST);
             expect(personalDetails?.[optimisticAccountID]).toBeUndefined();
             expect(personalDetails?.[preexistingAccountID]).not.toBeUndefined();
         });
